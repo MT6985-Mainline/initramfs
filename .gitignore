@@ -1,5 +1,6 @@
 /out/
 /root/
+/root-*/
 /initramfs.cpio
 /initramfs.cpio.lz4
 /src/root/

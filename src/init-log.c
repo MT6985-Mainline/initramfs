@@ -23,6 +23,7 @@
 #define O_CREAT 0x40
 #define O_TRUNC 0x200
 #define O_APPEND 0x400
+#define O_NOCTTY 0x100
 #define O_NONBLOCK 0x800
 #define MS_NOSUID 2
 #define MS_NOEXEC 8
@@ -169,14 +170,27 @@ static long g_log = -1;
 static long g_kmsg_w = -1;
 static long g_serial = -1;
 
+static void write_serial_nb(const char *s, long n)
+{
+	struct { int fd; short events; short revents; } pfd;
+	struct timespec zero = { 0, 0 };
+
+	if (g_serial < 0 || n <= 0)
+		return;
+	pfd.fd = (int)g_serial;
+	pfd.events = 0x0004; /* POLLOUT */
+	pfd.revents = 0;
+	if (ksys(73, (long)&pfd, 1, (long)&zero, 0, 8) == 1 && (pfd.revents & 0x0004))
+		write_(g_serial, s, n);
+}
+
 static void out(const char *s)
 {
 	if (g_log >= 0)
 		write_(g_log, s, slen(s));
 	if (g_kmsg_w >= 0)
 		write_(g_kmsg_w, s, slen(s));
-	if (g_serial >= 0)
-		write_(g_serial, s, slen(s));
+	write_serial_nb(s, slen(s));
 }
 
 /* file-only note (no console echo, avoids read-back duplication) */
@@ -718,7 +732,7 @@ void _start(void)
 		for (;;)
 			pause1s(&five);
 	}
-	g_serial = openat_("/dev/ttyGS0", O_WRONLY | O_NONBLOCK, 0);
+	g_serial = openat_("/dev/ttyGS0", O_WRONLY | O_NONBLOCK | O_NOCTTY, 0);
 	if (g_serial >= 0)
 		note("corot-log: ttyGS0 logging enabled (usb serial live)\n");
 	else
@@ -738,8 +752,7 @@ void _start(void)
 		long n = read_(kmsg_rd, kbuf, sizeof(kbuf));
 		if (n > 0) {
 			write_(g_log, kbuf, n);
-			if (g_serial >= 0)
-				write_(g_serial, kbuf, n);
+			write_serial_nb(kbuf, n);
 			/* push every chunk: a WDT reset must not lose the tail */
 			fsync_(g_log);
 			continue;
@@ -755,7 +768,7 @@ void _start(void)
 		if ((hb % 10) == 0)
 			dump_udc();
 		if (g_serial < 0 && (hb % 5) == 0) {
-			g_serial = openat_("/dev/ttyGS0", O_WRONLY | O_NONBLOCK, 0);
+			g_serial = openat_("/dev/ttyGS0", O_WRONLY | O_NONBLOCK | O_NOCTTY, 0);
 			if (g_serial >= 0)
 				note("corot-log: ttyGS0 logging enabled (usb serial live)\n");
 		}
