@@ -93,23 +93,29 @@ void _start(void)
 		close_(fd);
 		msg("corot-init: watchdog0 disarmed\n");
 	}
-	msg("corot-init: waiting for UFS cust /dev/sdc80\n");
+	msg("corot-init: waiting for UFS userdata /dev/sdc85 (fallback cust /dev/sdc80)\n");
 	for (i = 0; i < 30; i++) {
+		fd = open_("/dev/sdc85", O_RDONLY);
+		if (fd >= 0) { close_(fd); break; }
 		fd = open_("/dev/sdc80", O_RDONLY);
 		if (fd >= 0) { close_(fd); break; }
 		nanosleep_(&ts);
 	}
 	if (i == 30) {
-		msg("corot-init: /dev/sdc80 missing\n");
+		msg("corot-init: /dev/sdc85 and /dev/sdc80 missing\n");
 		for (;;) nanosleep_(&ts);
 	}
-	msg("corot-init: mounting Debian cust ext4 rw\n");
-	ret = mount_("/dev/sdc80", "/newroot", "ext4", 0, 0);
+	msg("corot-init: mounting Debian userdata /dev/sdc85 ext4 rw\n");
+	ret = mount_("/dev/sdc85", "/newroot", "ext4", 0, 0);
 	if (ret < 0) {
-		msg("corot-init: cust mount failed\n");
+		msg("corot-init: sdc85 mount failed, falling back to cust /dev/sdc80\n");
+		ret = mount_("/dev/sdc80", "/newroot", "ext4", 0, 0);
+	}
+	if (ret < 0) {
+		msg("corot-init: rootfs mount failed\n");
 		for (;;) nanosleep_(&ts);
 	}
-	msg("corot-init: cust mounted ok\n");
+	msg("corot-init: rootfs mounted ok\n");
 	mount_("/dev", "/newroot/dev", 0, MS_MOVE, 0);
 	mount_("/proc", "/newroot/proc", 0, MS_MOVE, 0);
 	mount_("/sys", "/newroot/sys", 0, MS_MOVE, 0);
@@ -147,6 +153,15 @@ void _start(void)
 	}
 	if (pid > 0)
 		wait4_(pid);
+	/* Hand off PID 1 to systemd when /etc/corot-use-systemd is present */
+	fd = open_("/etc/corot-use-systemd", O_RDONLY);
+	if (fd >= 0) {
+		char *init_argv[] = { (char *)"/sbin/init", 0 };
+		close_(fd);
+		msg("corot-init: handing off PID 1 to /sbin/init (systemd)\n");
+		execve_("/sbin/init", init_argv, envp);
+		msg("corot-init: /sbin/init exec failed, falling back to shell\n");
+	}
 	/* Show Debian 12 interactive console on /dev/tty1 (phone screen) */
 	if (fork_() == 0) {
 		for (;;) {
