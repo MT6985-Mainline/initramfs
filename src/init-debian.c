@@ -130,18 +130,10 @@ void _start(void)
 	mount_("devpts", "/dev/pts", "devpts", 0, "gid=5,mode=620");
 	mount_("tmpfs", "/run", "tmpfs", MS_NOSUID, "mode=0755");
 	mount_("tmpfs", "/tmp", "tmpfs", MS_NOSUID, "mode=1777");
-	/* Silence console loglevel to 4 and cycle fb0 blank/unblank for clean ODDMR crop */
+	/* Silence console loglevel to 4 (kernel mtk_drm_drv already does cold-boot unblank) */
 	fd = open_("/proc/sys/kernel/printk", 1 /* O_WRONLY */);
 	if (fd >= 0) {
 		write_(fd, "4 4 1 7\n", 8);
-		close_(fd);
-	}
-	fd = open_("/sys/class/graphics/fb0/blank", 1 /* O_WRONLY */);
-	if (fd >= 0) {
-		struct timespec ms300 = { 0, 300000000 };
-		write_(fd, "1\n", 2);
-		nanosleep_(&ms300);
-		write_(fd, "0\n", 2);
 		close_(fd);
 	}
 	/* Run optional Debian boot hook (usb0 networking, hostname, etc.) */
